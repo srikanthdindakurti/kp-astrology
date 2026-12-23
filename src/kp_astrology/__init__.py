@@ -7,10 +7,11 @@
     chart.cusps[7].chain.sub_lord
 """
 
-from .chart import KPChart, MoonWindow
+from .chart import KPChart
 from .engine import EphemerisWarning, LordChain, fmt_dms, resolve_lords
 from .events import EVENT_FORMULAS, EventFormula
+from .transit import TransitWindow
 
-__version__ = "0.1.0"
-__all__ = ["KPChart", "MoonWindow", "resolve_lords", "LordChain", "fmt_dms",
+__version__ = "0.2.0"
+__all__ = ["KPChart", "TransitWindow", "resolve_lords", "LordChain", "fmt_dms",
            "EVENT_FORMULAS", "EventFormula", "EphemerisWarning"]

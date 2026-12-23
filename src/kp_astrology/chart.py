@@ -1,8 +1,8 @@
 """KPChart: one object for a birth (or a horary question) and all its results."""
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone, tzinfo
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Optional, Tuple, Union
 from zoneinfo import ZoneInfo
 
 from . import dasha as kd
@@ -27,17 +27,6 @@ def _zone(tz: Zone) -> tzinfo:
         return tz
     raise ValueError("a time zone is needed: pass tz='Asia/Kolkata' or tz=5.5, "
                      "or give a datetime that already has one")
-
-
-@dataclass
-class MoonWindow:
-    """The Moon's stay in one star whose lord signifies the matter."""
-    start: datetime
-    end: datetime
-    star_lord: str
-    sign_lord: str
-    quality: str              # 'strong' or 'moderate'
-    matches: List[str]
 
 
 class KPChart:
@@ -111,14 +100,29 @@ class KPChart:
             p.lord, p.level, self._local(p.start), self._local(p.end),
             [self._localise(c, depth) for c in p.children] if p.level < depth else [])
 
+    def time_margins(self) -> Dict[int, Tuple[timedelta, timedelta]]:
+        """How exact must the birth time be? For each cusp, how much earlier and
+        how much later the birth could be before the cusp's sub lord changes."""
+        if self.number is not None:
+            raise ValueError("a horary chart takes its cusps from the number")
+        return {house: tuple(timedelta(seconds=round(s)) for s in margin) for house, margin in
+                kp.cusp_margins(self.jd, self.latitude, self.longitude).items()}
+
     # ---- significators
     def significators(self, house: int) -> sig.HouseSignificators:
-        """Levels A to D of a house; .ranked() gives them strongest first."""
+        """Levels A to D of a house; .ranked() gives them strongest first.
+        .through_nodes names those that are there only because Rahu or Ketu acts
+        for another planet."""
         return sig.house_significators(house, self.chart, self.index)
 
     def signifies(self, planet: str) -> List[int]:
         """The houses a planet signifies."""
         return sorted(sig.houses_signified_by_planet(planet, self.chart, self.index))
+
+    def acts_for(self, node: str) -> List[Tuple[str, str]]:
+        """The planets Rahu or Ketu acts for, each with the reason:
+        'conjunction', 'aspect' or 'sign' (lord of the sign it is in)."""
+        return sig.node_agency(node, self.chart, self.index)
 
     def ruling_planets(self, when: Optional[datetime] = None) -> rul.RulingPlanets:
         """Ruling planets of the chart's own moment, or of another one here."""
@@ -147,36 +151,65 @@ class KPChart:
     # ---- a matter: promised? when?
     def promise(self, event) -> ev.PromiseResult:
         """Whether the chart promises a matter, by its cuspal sub lord. `event`
-        is a key of EVENT_FORMULAS or an EventFormula of your own."""
-        return ev.assess_promise(event, self.chart, self.index)
+        is a key of EVENT_FORMULAS or an EventFormula of your own. In a horary
+        chart Krishnamurti's rule on retrograde planets applies."""
+        p = self._promise(event)
+        if p.not_before is None:
+            return p
+        return replace(p, turns_direct=self._local(p.turns_direct),
+                       not_before=self._local(p.not_before))
+
+    def _promise(self, event) -> ev.PromiseResult:                  # dates in UTC
+        return ev.assess_promise(event, self.chart, self.index,
+                                 horary=self.number is not None)
+
+    def verdict(self, event) -> str:
+        """The answer to a horary question, in words."""
+        if self.number is None:
+            raise ValueError("a verdict is for a horary chart; use promise()")
+        return kh.verdict(self.promise(event))
 
     def periods(self, event, start=None, end=None,
                 minimum_score: float = 0.72) -> List[kr.RankedWindow]:
         """Dasha periods (Maha > Bhukti > Antara) that support a promised
         matter, best first; optionally only those touching [start, end]."""
-        found = kr.analyze_event_ranked(
+        promise = self._promise(event)
+        found = kr.not_before(kr.analyze_event_ranked(
             event, self.chart, self.index, self._tree(), self._utc,
-            horizon_years=self._horizon, level=3, min_score=minimum_score).strong
+            horizon_years=self._horizon, level=3, min_score=minimum_score,
+            promise=promise).strong, promise.not_before)
         lo = self._to_utc(start) if start is not None else datetime.min
         hi = self._to_utc(end) if end is not None else datetime.max
         return [replace(w, start=self._local(w.start), end=self._local(w.end))
                 for w in found if w.end > lo and w.start < hi]
 
-    def moon_windows(self, event, start, end) -> List[MoonWindow]:
-        """The exact times within [start, end] when the Moon is in a star whose
-        lord signifies the matter. 'strong' when the Moon's sign lord and the
-        Sun's star lord do too. At most 400 days at a time."""
+    def sun_windows(self, event, start, end) -> List[kt.TransitWindow]:
+        """The days the Sun passes a point whose sign, star and sub belong to the
+        lords of the running period (maha to sukshma), while those lords all
+        signify the matter. At most 400 days at a time."""
+        return self._transits(event, start, end)[0]
+
+    def moon_windows(self, event, start, end) -> List[kt.TransitWindow]:
+        """The hours the Moon does. 'strong' while the Sun is at such a point
+        too. At most 400 days at a time."""
+        return self._transits(event, start, end)[1]
+
+    def _transits(self, event, start, end):
         lo, hi = self._to_utc(start), self._to_utc(end)
         if hi <= lo or hi - lo > timedelta(days=400):
             raise ValueError("end must be after start, by at most 400 days")
+        promise = self._promise(event)
+        if not promise.promised:
+            return [], []
+        lo = max(lo, promise.not_before or lo)
         planets = set()
         for house in ev.formula(event).group:
             planets.update(self.significators(house).ranked())
+
         def at(t):                         # solved to within a second
-            return self._local(t).replace(microsecond=0)
-        return [MoonWindow(at(h.start), at(h.end),
-                           h.moon_star_lord, h.moon_sign_lord, h.quality, h.matches)
-                for h in kt.scan_transits(planets, lo, hi, tz_offset_hours=0.0)]
+            return self._local(t + timedelta(milliseconds=500)).replace(microsecond=0)
+        return [[replace(w, start=at(w.start), end=at(w.end)) for w in windows]
+                for windows in kt.scan(kt.supporting_stretches(self._tree(), planets, lo, hi))]
 
     # ---- output
     def to_dict(self) -> dict:
@@ -195,6 +228,8 @@ class KPChart:
             "cusps": {h: chain(c.chain) for h, c in self.cusps.items()},
             "significators": {h: {k: v for k, v in asdict(self.significators(h)).items()
                                   if k != "house"} for h in range(1, 13)},
+            "nodes_act_for": {n: [{"planet": p, "by": why} for p, why in self.acts_for(n)]
+                              for n in sig.NODES},
             "dasha": [{"lord": m.lord, "start": m.start.isoformat(),
                        "end": m.end.isoformat(),
                        "bhuktis": [{"lord": b.lord, "start": b.start.isoformat(),

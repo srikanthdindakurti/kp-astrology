@@ -18,7 +18,8 @@ import swisseph as swe
 from bisect import bisect_right
 from fractions import Fraction
 from dataclasses import dataclass, field
-from typing import List, Tuple, Optional
+from datetime import datetime, timedelta
+from typing import Dict, List, Tuple, Optional
 
 # ----------------------------------------------------------------------------
 # 0. Ephemeris source
@@ -453,18 +454,99 @@ def compute_chart(year, month, day, hour, minute, second,
     return compute_chart_jd(jd, latitude, longitude_geo)
 
 
+def longitude_and_speed(jd: float, name: str) -> Tuple[float, float]:
+    """Sidereal (KP) longitude of a planet, and its motion in degrees a day."""
+    _setup()
+    xx = _calc(jd, dict(PLANETS)[name],
+               swe.FLG_SIDEREAL | swe.FLG_SPEED | EPHE_FLAG | POSITION_FLAG)
+    return _norm(xx[0]), xx[3]
+
+
 def sun_longitude(jd: float) -> float:
     """Sidereal (KP) longitude of the Sun at a Julian Day."""
-    _setup()
-    return _norm(_calc(jd, swe.SUN,
-                       swe.FLG_SIDEREAL | EPHE_FLAG | POSITION_FLAG)[0])
+    return longitude_and_speed(jd, "Sun")[0]
 
 
 def moon_longitude(jd: float) -> float:
     """Sidereal (KP) longitude of the Moon at a Julian Day."""
+    return longitude_and_speed(jd, "Moon")[0]
+
+
+def from_jd(jd: float) -> datetime:
+    """Julian Day (UT) -> date and time in UT, without a tzinfo."""
+    return datetime(2000, 1, 1, 12) + timedelta(days=jd - 2451545.0)
+
+
+def _last(inside, a: float, b: float) -> float:
+    """Where a condition that holds at a and not at b stops, to a second."""
+    while abs(b - a) > 1e-5:
+        m = (a + b) / 2.0
+        if inside(m):
+            a = m
+        else:
+            b = m
+    return (a + b) / 2.0
+
+
+def retrograde_ends(name: str, jd: float) -> Tuple[float, float]:
+    """For a planet that is retrograde at jd, the two moments KP horary asks
+    about: when it turns direct, and when it then passes the point where it had
+    turned back. Both as Julian Days."""
+    def backward(t):
+        return longitude_and_speed(t, name)[1] < 0
+
+    def station(step):
+        t = jd
+        while backward(t + step):
+            t += step
+        return _last(backward, t, t + step)
+
+    point = longitude_and_speed(station(-1.0), name)[0]
+    direct = station(1.0)
+
+    def not_there_yet(t):
+        return (longitude_and_speed(t, name)[0] - point) % 360.0 > 180.0
+    t = direct
+    while not_there_yet(t + 1.0):
+        t += 1.0
+    return direct, _last(not_there_yet, t, t + 1.0)
+
+
+def cusp_margins(jd: float, latitude: float, longitude_geo: float,
+                 limit: float = 3600.0) -> Dict[int, Tuple[float, float]]:
+    """How exact must the time be? For each cusp, the seconds by which the
+    moment could be (earlier, later) before the cusp's sub lord changes. Looked
+    for up to `limit` seconds either way."""
     _setup()
-    return _norm(_calc(jd, swe.MOON,
-                       swe.FLG_SIDEREAL | EPHE_FLAG | POSITION_FLAG)[0])
+    starts = [s.start for s in _SUB_TABLE]
+    subs = [_SUB_TABLE[bisect_right(starts, lon) - 1]
+            for lon in _houses(jd, latitude, longitude_geo)]
+
+    def same_sub(i, seconds):
+        lon = _houses(jd + seconds / 86400.0, latitude, longitude_geo)[i]
+        return subs[i].start <= lon < subs[i].end
+
+    margins = {}
+    found = {-1: {}, 1: {}}
+    for way in (-1, 1):
+        step = 0.0
+        while len(found[way]) < 12 and step < limit:
+            nxt = step + 60.0
+            lons = _houses(jd + way * nxt / 86400.0, latitude, longitude_geo)
+            for i, lon in enumerate(lons):
+                if i not in found[way] and not subs[i].start <= lon < subs[i].end:
+                    a, b = step, nxt
+                    while b - a > 0.5:
+                        m = (a + b) / 2.0
+                        if same_sub(i, way * m):
+                            a = m
+                        else:
+                            b = m
+                    found[way][i] = a
+            step = nxt
+    for i in range(12):
+        margins[i + 1] = (found[-1].get(i, limit), found[1].get(i, limit))
+    return margins
 
 
 WEEKDAY_LORD = ["Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Sun"]
@@ -501,7 +583,8 @@ def day_lord(jd: float, latitude: float, longitude_geo: float) -> str:
 # ----------------------------------------------------------------------------
 # The querent picks a number 1..249. Each number maps to one sub-division of the
 # zodiac (the 249 arise because sub boundaries split across sign boundaries).
-# The number fixes the Ascendant degree; planets are placed for the query moment.
+# The number fixes the Ascendant degree (the beginning of the division); planets
+# are placed for the query moment.
 
 def build_horary_249() -> List[dict]:
     """Return the canonical 249-row KP horary table in zodiacal order. Each row
@@ -535,15 +618,16 @@ def build_horary_249() -> List[dict]:
 
 
 _HORARY_249 = build_horary_249()
+_STARTS_249 = [r["start"] for r in _HORARY_249]
 
 
 def horary_ascendant_longitude(number: int) -> float:
-    """Map a horary number 1..249 to the Ascendant longitude (mid-point of the
-    corresponding sub-division)."""
+    """The ascendant for a horary number, 1 to 249: the BEGINNING of its
+    division, as Krishnamurti takes it. In Reader III his number 145 is Libra
+    29-26-40 (pp. 368-372) and his number 206 Capricorn 26-06-40 (p. 492)."""
     if not (1 <= number <= len(_HORARY_249)):
         raise ValueError(f"Horary number must be 1..{len(_HORARY_249)}")
-    r = _HORARY_249[number - 1]
-    return (r["start"] + r["end"]) / 2.0
+    return _HORARY_249[number - 1]["start"]
 
 
 def ephemeris_in_use() -> str:
