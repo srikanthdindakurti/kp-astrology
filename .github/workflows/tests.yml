@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,12 +17,24 @@ jobs:
         python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
         include:
           - { os: windows-latest, python: "3.11" }
-          - { os: macos-15-intel, python: "3.11" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+      - run: pip install ".[test]"
+      - run: pytest
+
+  # Only when started by hand (Actions, tests, Run workflow). GitHub has few Macs,
+  # and a job that finds none within 15 minutes counts as failed.
+  mac:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
       - run: pip install ".[test]"
       - run: pytest
