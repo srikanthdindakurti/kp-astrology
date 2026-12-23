@@ -1,0 +1,12 @@
+kp-astrology
+Copyright (C) 2026 Srikanth Dindakurti
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation. It is distributed WITHOUT ANY WARRANTY. See the
+LICENSE file.
+
+Swiss Ephemeris data files (src/kp_astrology/ephe/*.se1) and, through the
+pyswisseph package, the Swiss Ephemeris library: used under the AGPL. The
+copyright notice is in src/kp_astrology/ephe/LICENSE-swisseph.txt and must be
+kept with every copy.

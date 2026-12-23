@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kp-astrology"
+description = "KP (Krishnamurti Paddhati) astrology: sub lords, cuspal sub lords, significators, ruling planets, dasha, horary and transit windows."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "NOTICE", "src/kp_astrology/ephe/LICENSE-swisseph.txt"]
+authors = [{ name = "Srikanth Dindakurti" }]
+keywords = ["astrology", "kp-astrology", "krishnamurti-paddhati", "vedic-astrology", "jyotish", "horoscope", "sub-lord", "horary"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+dependencies = [
+    "pyswisseph>=2.10.3.2",
+    "tzdata; sys_platform == 'win32'",
+]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/srikanthdindakurti/kp-astrology"
+Issues = "https://github.com/srikanthdindakurti/kp-astrology/issues"
+"Used in" = "https://serenitycorpus.com"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.dynamic]
+version = { attr = "kp_astrology.__version__" }
+
+[tool.setuptools.package-data]
+kp_astrology = ["ephe/*", "py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
