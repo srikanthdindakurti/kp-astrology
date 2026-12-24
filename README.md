@@ -66,8 +66,8 @@ question.verdict("childbirth")
 question.promise("childbirth")             # the same with its details
 ```
 
-Only the lords of a longitude: `resolve_lords(123.45)`. Everything as plain data:
-`chart.to_dict()`. In the terminal:
+Only the lords of a longitude, here Pisces 26°06'40": `resolve_lords(330 + 26 + 6/60 + 40/3600)`.
+Everything as plain data: `chart.to_dict()`. In the terminal:
 
 ```
 python -m kp_astrology 1990-08-15 10:30 28.6139 77.2090 --tz Asia/Kolkata
@@ -83,7 +83,7 @@ python -m kp_astrology 1990-08-15 10:30 28.6139 77.2090 --tz Asia/Kolkata
 | Rahu and Ketu | Mean node |
 | Dasha year | 365.25 days |
 | Rahu and Ketu act for | The lord of their sign, the planets aspecting them (counted from sign to sign), and planets in the same sign within 3°20', all together. They take the houses those planets occupy and own |
-| Significators | Four levels, A to D. `.through_nodes` names those present only because Rahu or Ketu acts for another planet; without them it is the plain table |
+| Significators | Four levels, A to D. `.through_nodes` names those present only because Rahu or Ketu acts for another planet; `.plain()` is the table without them |
 | Ruling planets | Lagna star lord, Lagna sign lord, Moon star lord, Moon sign lord, day lord, in that order of strength; then Rahu or Ketu when acting for one of them |
 | Day lord | From sunrise (centre of the disc) to the next sunrise |
 | Horary ascendant | The beginning of the number's division |
@@ -119,6 +119,7 @@ package:
 - star, sub and sub-sub lords against exact fractions, on every one of the 249
   boundaries and 20,000 other points
 - Placidus cusps against the definition of the system
+- horary houses, for all 249 numbers, against the moment that degree really rises
 - the day lord against a list of sunrises, for 400 places and times worldwide
 - the house table against the planet view: they must always agree
 - the retrograde rule against the planets' motion, for 150 random questions

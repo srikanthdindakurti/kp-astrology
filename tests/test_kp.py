@@ -14,8 +14,9 @@ import swisseph as swe
 
 from kp_astrology import (EVENT_FORMULAS, EphemerisWarning, EventFormula, KPChart,
                           resolve_lords)
+from kp_astrology import dasha as kd
 from kp_astrology import engine as kp
-from kp_astrology import transit
+from kp_astrology import horary, transit
 from kp_astrology.__main__ import main
 
 DELHI = (28.6139, 77.2090)
@@ -140,11 +141,31 @@ def exact_lords(lon: Fraction):
 def test_lords_against_exact_fractions():
     rnd = random.Random(1)
     points = [rnd.uniform(0, 360) for _ in range(20000)]
-    points += [r["start"] for r in kp.build_horary_249()]            # the boundaries
-    points += [math.nextafter(r["end"], 0) for r in kp.build_horary_249()]
+    points += [r["start"] for r in kp.build_horary_249()]            # the boundaries,
+    points += [r["end"] - 2e-7 for r in kp.build_horary_249()]       # and just before them
     for lon in points:
         c = resolve_lords(lon)
         assert (c.star_lord, c.sub_lord, c.sub_sub_lord) == exact_lords(Fraction(lon)), lon
+
+
+def test_angles_typed_from_a_book():
+    """Every division begins at a whole second of arc. As a float such an angle
+    is often a hair too low (3 deg 40 min is 11/3) and must still count."""
+    low = 0
+    for row in kp.build_horary_249():
+        want = row["sign_lord"], row["star_lord"], row["sub_lord"]
+        seconds = round(row["start"] * 3600)
+        d, m, s = seconds // 3600, seconds // 60 % 60, seconds % 60
+        for typed in (d + m / 60 + s / 3600, d // 30 * 30 + (d % 30 + m / 60 + s / 3600),
+                      seconds / 3600, round(seconds / 3600, 9)):
+            low += Fraction(typed) < Fraction(seconds, 3600)
+            assert lords(typed) == want, (d, m, s)
+            assert resolve_lords(typed).nak_pada == resolve_lords(row["start"]).nak_pada
+    assert low > 200
+    moon = [KPChart(BIRTH, *DELHI, tz=5.5).planets["Moon"].longitude]
+    for lon in moon + [40 - 5e-10, 360 - 5e-10, 0.0]:        # the dasha starts with the same star
+        lord, elapsed, _years = kd._moon_balance(lon)
+        assert lord == resolve_lords(lon).star_lord and (elapsed == 0 or lon in moon)
 
 
 def test_249_divisions():
@@ -266,6 +287,23 @@ def test_rahu_and_ketu_act_for():
             assert houses <= set(c.signifies(node))
 
 
+def test_one_rule_for_what_a_planet_signifies():
+    """As the deciding sub lord, or as the sub lord of that one, a planet
+    signifies the houses signifies() gives, also through Rahu and Ketu."""
+    through_star = 0
+    for c in some_charts(80):
+        for event, f in EVENT_FORMULAS.items():
+            p = c.promise(event)
+            assert p.csl_signifies == c.signifies(p.csl)
+            its_sub = c.planets[p.csl].chain.sub_lord
+            houses = set(c.signifies(its_sub))
+            helps, hurts = houses & set(f.group), houses & set(f.negating)
+            assert p.gatekeeper == ("denies" if hurts and not helps else
+                                    "supports" if helps and not hurts else "neutral")
+            through_star += c.planets[its_sub].chain.star_lord in ("Rahu", "Ketu")
+    assert through_star > 50
+
+
 def test_table_without_the_nodes_acting():
     for c in some_charts(100):
         for house in range(1, 13):
@@ -278,6 +316,7 @@ def test_table_without_the_nodes_acting():
             for level, want in plain.items():
                 names = getattr(s, level)
                 assert set(names) - set(s.through_nodes.get(level, [])) == want
+                assert set(getattr(s.plain(), level)) == want
                 assert len(names) == len(set(names))
             ranked = s.ranked()
             assert len(ranked) == len(set(ranked))
@@ -426,19 +465,52 @@ def test_horary():
         natal.verdict("marriage")
 
 
-def test_horary_cusps_belong_to_the_ascendant():
-    """The other cusps are those of the sidereal time that raises the ascendant."""
+def houses_when_it_rises(degree, jd, place):
+    """The houses of the moment a degree rises: follow the sky from the question
+    on in steps of 20 minutes until it has, then narrow that step down."""
+    def past(t):
+        return (kp._houses(t, *place)[0] - degree + 180) % 360 - 180
+    step = 1 / 72
+    while not (past(jd) <= 0 < past(jd + step) < 90):
+        jd += step
+    lo, hi = jd, jd + step
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if past(mid) <= 0 else (lo, mid)
+    return kp._houses(hi, *place)
+
+
+def same_houses(got, want, arcsec=1.0):       # nutation and ayanamsa move a little in a day
+    return all(abs((a - b + 180) % 360 - 180) * 3600 < arcsec for a, b in zip(got, want))
+
+
+def test_houses_of_all_249_numbers():
     rnd = random.Random(8)
-    for _ in range(60):
+    for _ in range(4):
         place = rnd.uniform(-50, 55), rnd.uniform(-180, 180)
-        c = KPChart.horary(rnd.randint(1, 249), datetime(2027, 5, 9, 11, 40), *place, tz=5.5)
-        eps, _, nut = swe.calc_ut(c.jd, swe.ECL_NUT)[0][:3]
-        mc = math.radians(c.cusps[10].longitude + c.ayanamsa + nut)
-        armc = math.degrees(math.atan2(math.sin(mc) * math.cos(math.radians(eps)), math.cos(mc)))
-        want = swe.houses_armc(armc % 360, place[0], eps, b"P")[0]
-        for house in range(1, 13):
-            off = c.cusps[house].longitude + c.ayanamsa + nut - want[house - 1]
-            assert abs((off + 180) % 360 - 180) < 0.01, (c, house)
+        when = datetime(rnd.randint(1970, 2040), rnd.randint(1, 12), 9, rnd.randint(0, 23), 40)
+        for number in range(1, 250):
+            c = KPChart.horary(number, when, *place, tz=5.5)
+            got = [c.cusps[h].longitude for h in range(1, 13)]
+            assert same_houses(got, houses_when_it_rises(got[0], c.jd, place)), (number, when, place)
+
+
+def test_houses_of_a_number_close_to_the_rising_degree():
+    """Up to 0.2.0 a number whose ascendant had just risen could get the houses of
+    another one, two to three and a half degrees away."""
+    rnd = random.Random(9)
+    for _ in range(150):
+        place = rnd.uniform(-60, 60), rnd.uniform(-180, 180)
+        jd = rnd.uniform(2440000, 2470000)
+        kp._setup()
+        now = kp._houses(jd, *place)
+        assert same_houses(horary.cusps_for_ascendant(now[0], *place, jd), now, 1e-5)
+        for off in (-3, -1.5, -0.9, -0.3, -0.01, 0.01, 0.3, 0.9, 1.5, 3):
+            got = horary.cusps_for_ascendant(now[0] + off, *place, jd)
+            assert same_houses(got, houses_when_it_rises(got[0], jd, place)), (off, jd, place)
+    c = KPChart.horary(212, datetime(2026, 12, 24, 10, 30), 12.9716, 77.5946, tz=5.5)
+    assert [(h, round(c.cusps[h].longitude, 4), c.cusps[h].chain.sub_lord) for h in (2, 5, 10)] \
+        == [(2, 341.1153, "Moon"), (5, 68.2409, "Rahu"), (10, 222.2277, "Mars")]
 
 
 def test_retrograde_rule_of_horary():
@@ -479,6 +551,8 @@ def test_retrograde_rule_of_horary():
                 off = (tropical(p.csl, past) - tropical(p.csl, day) + 180) % 360 - 180
                 assert direct < past and abs(off) < 0.02
                 assert "after a delay" in c.verdict(event)
+                # one date, in the chart's own time zone, wherever it is given
+                assert f"{p.not_before:%d %b %Y}" in c.verdict(event) and "20" not in p.note
                 assert all(w.start >= p.not_before for w in c.periods(event))
             else:
                 assert not p.retro_block and p.not_before is None
