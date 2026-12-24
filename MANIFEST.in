@@ -1,2 +1,2 @@
-include NOTICE CHANGELOG.md
+include NOTICE CHANGELOG.md EXAMPLES.md
 recursive-include tests *.py

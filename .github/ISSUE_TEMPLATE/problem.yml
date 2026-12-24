@@ -1,0 +1,20 @@
+name: Something does not work
+description: An error, a wrong result, or unclear documentation
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Issues are public, so please use made-up birth details.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The shortest code that shows it, with the full error
+      render: python
+  - type: input
+    id: setup
+    attributes:
+      label: Versions of kp-astrology and Python, and your system
+      placeholder: "0.2.1, Python 3.12, Windows 11"

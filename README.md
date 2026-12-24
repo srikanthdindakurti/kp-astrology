@@ -13,6 +13,10 @@ It runs offline, with the Swiss Ephemeris data for 1800 to 2399 included.
 pip install kp-astrology
 ```
 
+New here? Start with the
+[examples](https://github.com/srikanthdindakurti/kp-astrology/blob/main/EXAMPLES.md),
+short programs to copy and change.
+
 ## Use
 
 ```python
@@ -110,7 +114,7 @@ These are part of the tests.
 | A. Dutta, *Lecture Note on Krishnamurti Paddhati*: number 248, 15 April 2007 | "Am I pregnant?" No: the sub lord is in the star of a retrograde planet | The same |
 
 Found a printed KP chart that this package does not reproduce? Please open an
-[issue](https://github.com/srikanthdindakurti/kp-astrology/issues) with the
+[issue](https://github.com/srikanthdindakurti/kp-astrology/issues/new/choose) with the
 source and page.
 
 The other tests compare results with references worked out separately from the

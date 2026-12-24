@@ -1,0 +1,42 @@
+name: A printed chart comes out differently
+description: A chart from a KP book or article that this package does not reproduce
+title: "Printed chart: "
+labels: ["printed chart"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. This is the most useful report there is.
+        Please use published charts only. Issues are public, so do not post the birth details of a private person.
+  - type: input
+    id: source
+    attributes:
+      label: Book or article, and page
+      placeholder: "Krishnamurti, Reader III, p. 368"
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: Date, time and place, or the horary number
+      description: As printed, with latitude and longitude if they are given.
+    validations:
+      required: true
+  - type: textarea
+    id: printed
+    attributes:
+      label: What the book gives
+    validations:
+      required: true
+  - type: textarea
+    id: here
+    attributes:
+      label: What the package gives
+      description: The code you ran and its result. If you used serenitycorpus.com, say so.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "Shown by: python -c \"import kp_astrology; print(kp_astrology.__version__)\""
